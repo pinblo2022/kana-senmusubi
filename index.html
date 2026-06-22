@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>かな せんむすび プリントメーカー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&family=Klee+One:wght@600&display=swap" rel="stylesheet">
+<!-- PDF部品はこのフォルダ内に同梱（外部CDNに頼らない） -->
+<script src="lib/html2canvas.min.js"></script>
+<script src="lib/jspdf.umd.min.js"></script>
+<style>
+  :root{
+    /* せんむすびは緑（グリーン）テーマ */
+    --main:#54c596; --main-d:#2f9e74; --bg:#eefaf3; --ink:#33433c;
+    --line:#c5ecd9; --card:#ffffff;
+    --kana:"UD デジタル教科書体 NK-R","UDデジタル教科書体 NK-R","Yu Kyokasho","YuKyokasho",
+           "Klee One","Zen Maru Gothic","Hiragino Maru Gothic ProN","ヒラギノ丸ゴ ProN W4",sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:"Zen Maru Gothic","Hiragino Maru Gothic ProN",sans-serif;
+    color:var(--ink); background:var(--bg);
+  }
+  header{
+    background:linear-gradient(135deg,#8ce0bb,#54c596); color:#fff;
+    padding:18px 20px; text-align:center;
+  }
+  header h1{ margin:0; font-size:22px; letter-spacing:1px;}
+  header p{ margin:4px 0 0; font-size:13px; opacity:.95;}
+
+  .wrap{ max-width:1100px; margin:0 auto; padding:18px; }
+  .panel{
+    background:var(--card); border:2px solid var(--line); border-radius:16px;
+    padding:18px 20px; margin-bottom:18px;
+  }
+  .row{ display:flex; flex-wrap:wrap; gap:18px 26px; align-items:flex-start;}
+  .field{ flex:1 1 240px; min-width:220px;}
+  label.t{ display:block; font-weight:700; font-size:14px; margin-bottom:8px; color:var(--main-d);}
+  .hint{ font-size:12px; color:#7f8b86; margin-top:6px; line-height:1.5;}
+
+  input[type=text]{
+    width:100%; font-size:24px; padding:10px 14px; border:2px solid var(--line);
+    border-radius:12px; font-family:var(--kana); letter-spacing:4px; text-align:center;
+    color:var(--ink); background:#f5fcf8;
+  }
+  input[type=text]:focus{ outline:none; border-color:var(--main);}
+
+  .pills{ display:flex; flex-wrap:wrap; gap:8px;}
+  .pill{
+    border:2px solid var(--line); background:#fff; color:var(--main-d); font-weight:700;
+    border-radius:999px; padding:8px 16px; cursor:pointer; font-size:15px; user-select:none;
+    transition:.12s;
+  }
+  .pill:hover{ border-color:var(--main);}
+  .pill.on{ background:var(--main); color:#fff; border-color:var(--main);}
+
+  .btns{ display:flex; flex-wrap:wrap; gap:12px; margin-top:6px;}
+  button.act{
+    border:none; border-radius:999px; padding:13px 26px; font-size:16px; font-weight:700;
+    cursor:pointer; color:#fff; background:var(--main); box-shadow:0 4px 0 var(--main-d);
+    transition:.08s;
+  }
+  button.act:active{ transform:translateY(3px); box-shadow:0 1px 0 var(--main-d);}
+  button.ghost{ background:#fff; color:var(--main-d); border:2px solid var(--main); box-shadow:none;}
+
+  /* ===== プレビュー（A4） ===== */
+  .stage{ display:flex; justify-content:center; }
+  .sheet{
+    position:relative; width:794px; height:1123px; background:#fff;
+    border:1px solid #eee; box-shadow:0 6px 24px rgba(0,0,0,.12); margin:0 auto;
+    overflow:hidden;
+  }
+  .sheet .title{
+    position:absolute; top:34px; left:0; right:0; text-align:center;
+    font-family:var(--kana); font-size:46px; letter-spacing:6px; color:#000;
+  }
+  .sheet .name{
+    position:absolute; right:40px; top:150px; width:320px; height:92px;
+    border:3px solid #000; border-radius:8px;
+    display:flex; align-items:center; padding:0 16px; font-family:var(--kana); color:#000;
+  }
+  .sheet .name .lbl{ writing-mode:vertical-rl; text-orientation:upright; font-size:17px; letter-spacing:1px; line-height:1; margin-right:12px; }
+  .sheet .inst{
+    position:absolute; top:262px; left:80px;
+    font-family:var(--kana); font-size:30px; letter-spacing:2px; color:#000;
+  }
+  .sheet .pchar{
+    position:absolute; font-family:var(--kana); color:#000; line-height:1;
+    transform:translate(-50%,-50%); user-select:none;
+  }
+  .sheet .pdot{
+    position:absolute; width:15px; height:15px; background:#000; border-radius:50%;
+    transform:translate(-50%,-50%);
+  }
+  .foot{
+    position:absolute; bottom:18px; left:24px; font-size:11px; color:#bbb;
+    font-family:"Zen Maru Gothic",sans-serif;
+  }
+
+  #previewScroll{ overflow:auto; padding:10px 0;}
+  @media (max-width:900px){
+    #previewScroll .sheet{ transform:scale(.62); transform-origin:top center; margin-bottom:-430px;}
+  }
+  #pdfStage{ position:fixed; left:-10000px; top:0; }
+  #pdfStage .sheet{ transform:none !important; box-shadow:none; border:none; margin:0; }
+
+  /* ===== 印刷 ===== */
+  @media print{
+    @page{ size:A4 portrait; margin:0;}
+    header,.wrap > .panel,.controlsNote{ display:none !important;}
+    body{ background:#fff;}
+    .wrap{ padding:0; max-width:none;}
+    #previewScroll{ padding:0; overflow:visible;}
+    .stage{ display:block;}
+    .sheet{ width:210mm; height:297mm; box-shadow:none; border:none; margin:0; }
+    .foot{ display:none;}
+    #pdfStage{ display:none !important;}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🟢 かな せんむすび プリントメーカー</h1>
+  <p>おなじ文字を 線でむすぶ プリントが すぐ作れます</p>
+</header>
+
+<div class="wrap">
+  <div class="panel controlsNote">
+    <div class="row">
+      <div class="field">
+        <label class="t">① つかう文字（かな）</label>
+        <input id="word" type="text" maxlength="8" value="あさひ" placeholder="あさひ">
+        <div class="hint">2〜8文字のかなを入れてください（同じ文字は1つにまとめます）。<span id="cnt"></span></div>
+        <div class="pills" style="margin-top:10px;">
+          <span class="pill" data-len="3">3もじの れい</span>
+          <span class="pill" data-len="4">4もじ</span>
+          <span class="pill" data-len="5">5もじ</span>
+          <span class="pill" data-len="6">6もじ</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="t">② かなの しゅるい</label>
+        <div class="pills" id="kanaPills">
+          <span class="pill on" data-kana="hira">ひらがな</span>
+          <span class="pill" data-kana="kata">カタカナ</span>
+        </div>
+        <div class="hint">えらぶと、タイトルとサンプルが切り替わります。</div>
+      </div>
+    </div>
+
+    <div class="btns">
+      <button class="act" id="make">つくる / ならべかえ 🎲</button>
+      <button class="act ghost" id="print">印刷する 🖨️</button>
+      <button class="act ghost" id="pdf">PDFで保存 📄</button>
+    </div>
+  </div>
+
+  <div id="previewScroll">
+    <div class="stage">
+      <div class="sheet" id="sheet"></div>
+    </div>
+  </div>
+</div>
+
+<!-- PDF生成用（画面外でフルサイズ描画） -->
+<div id="pdfStage" aria-hidden="true"><div class="sheet" id="pdfSheet"></div></div>
+
+<script>
+const SAMPLES = {
+  hira:{3:"あさひ",4:"えんぴつ",5:"かぶとむし",6:"ずがこうさく"},
+  kata:{3:"メロン",4:"ライオン",5:"ランドセル",6:"テレビカメラ"}
+};
+const VALID = { hira:/^[ぁ-ゖー]+$/, kata:/^[ァ-ヶー]+$/ };
+
+let state = { word:"あさひ", kana:"hira", chars:[], perm:[] };
+
+const $ = s=>document.querySelector(s);
+const wordEl=$("#word"), cntEl=$("#cnt"), sheetEl=$("#sheet");
+
+const kanaWord = ()=> state.kana==="hira" ? "ひらがな" : "カタカナ";
+function uniqChars(w){ return [...new Set([...w])]; }
+
+function refreshCount(){
+  const n=uniqChars(wordEl.value).length;
+  cntEl.textContent = `（いま ${n}種類）`;
+}
+
+/* 0..n-1 の derangement（どこも同じ位置に来ない並べ替え） */
+function derangement(n){
+  if(n<2) return [...Array(n).keys()];
+  let p;
+  for(let t=0;t<100;t++){
+    p=[...Array(n).keys()];
+    for(let i=n-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [p[i],p[j]]=[p[j],p[i]]; }
+    if(p.every((v,i)=>v!==i)) return p;
+  }
+  // 保険：1つずらす
+  return [...Array(n).keys()].map(i=>(i+1)%n);
+}
+
+/* 文字数に応じた大きさ */
+function charSize(n){
+  if(n<=3) return 104;
+  if(n===4) return 90;
+  if(n===5) return 78;
+  if(n===6) return 68;
+  if(n===7) return 60;
+  return 54;
+}
+
+function renderSheet(container){
+  const chars=state.chars, perm=state.perm, n=chars.length;
+  const fs=charSize(n);
+  container.innerHTML="";
+
+  const title=document.createElement("div"); title.className="title";
+  title.textContent=`${kanaWord()}せんむすび`; container.appendChild(title);
+
+  const name=document.createElement("div"); name.className="name";
+  name.innerHTML='<span class="lbl">なまえ</span>'; container.appendChild(name);
+
+  const inst=document.createElement("div"); inst.className="inst";
+  inst.textContent=`おなじ${kanaWord()}をせんでつなごう`; container.appendChild(inst);
+
+  // 2列のレイアウト
+  const leftCharCX=200, leftDotX=330, rightDotX=500, rightCharCX=630;
+  const yTop=360, yBottom=1050;
+  const band=(yBottom-yTop)/n;
+
+  function place(cls,x,y,txt,size){
+    const e=document.createElement("div"); e.className=cls;
+    e.style.left=x+"px"; e.style.top=y+"px";
+    if(txt!=null){ e.textContent=txt; e.style.fontSize=size+"px"; }
+    container.appendChild(e);
+  }
+
+  for(let i=0;i<n;i++){
+    const y=yTop+(i+0.5)*band;
+    // 左：文字＋点（右側）
+    place("pchar",leftCharCX,y,chars[i],fs);
+    place("pdot",leftDotX,y,null);
+    // 右：点（左側）＋文字（並べ替え）
+    place("pdot",rightDotX,y,null);
+    place("pchar",rightCharCX,y,chars[perm[i]],fs);
+  }
+
+  const f=document.createElement("div"); f.className="foot";
+  f.textContent="かな せんむすび プリントメーカー"; container.appendChild(f);
+}
+
+function regenerate(){
+  const w=wordEl.value.trim();
+  if(!VALID[state.kana].test(w)){
+    alert(`${kanaWord()}で 入れてください（れい：${SAMPLES[state.kana][3]}）`); return false;
+  }
+  const chars=uniqChars(w);
+  if(chars.length<2){ alert("ちがう文字を 2つ以上 入れてください。"); return false; }
+  if(chars.length>8){ alert("文字は 8種類までにしてください。"); return false; }
+  state.word=w; state.chars=chars; state.perm=derangement(chars.length);
+  renderSheet(sheetEl);
+  return true;
+}
+
+/* ===== events ===== */
+wordEl.addEventListener("input",refreshCount);
+$("#make").onclick=()=>regenerate();
+
+document.querySelectorAll(".pill[data-len]").forEach(p=>{
+  p.onclick=()=>{ wordEl.value=SAMPLES[state.kana][p.dataset.len]; refreshCount(); regenerate(); };
+});
+document.querySelectorAll(".pill[data-kana]").forEach(p=>{
+  p.onclick=()=>{
+    document.querySelectorAll(".pill[data-kana]").forEach(x=>x.classList.remove("on"));
+    p.classList.add("on"); state.kana=p.dataset.kana;
+    wordEl.value=SAMPLES[state.kana][3]; // 種類を変えたらサンプルも合わせる
+    refreshCount(); regenerate();
+  };
+});
+
+/* ===== 印刷 ===== */
+$("#print").onclick=()=>{ window.print(); };
+
+/* ===== PDF保存 ===== */
+$("#pdf").onclick=async ()=>{
+  const btn=$("#pdf"); const orig=btn.textContent;
+  if(!window.jspdf||!window.html2canvas){ alert("PDF機能の読み込みに失敗しました。インターネット接続をご確認ください。"); return; }
+  btn.disabled=true; btn.textContent="PDFを作っています…⏳";
+  try{
+    await (document.fonts && document.fonts.ready);
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ orientation:"portrait", unit:"mm", format:"a4" });
+    const pdfSheet=$("#pdfSheet");
+    renderSheet(pdfSheet);
+    await new Promise(r=>setTimeout(r,80));
+    const canvas=await html2canvas(pdfSheet,{ scale:2, backgroundColor:"#ffffff", width:794, height:1123 });
+    pdf.addImage(canvas.toDataURL("image/jpeg",0.95),"JPEG",0,0,210,297);
+    pdf.save(`${kanaWord()}せんむすび_${state.word}.pdf`);
+  }catch(e){
+    console.error(e); alert("PDF作成中にエラーが出ました："+e.message);
+  }finally{
+    btn.disabled=false; btn.textContent=orig;
+  }
+};
+
+/* init */
+refreshCount();
+regenerate();
+</script>
+</body>
+</html>
